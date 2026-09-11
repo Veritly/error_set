@@ -225,6 +225,7 @@ fn add_enum(error_enum_node: &ErrorEnumGraphNode, token_stream: &mut TokenStream
                     #(#cfg_attributes)*
                     #(#attributes)*
                     #name {
+                        #[doc = "The error that caused this variant."]
                         source: #source_type,
                         #(#(#field_attributes)* #field_names : #field_types),*
                     },
