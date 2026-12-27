@@ -1,8 +1,6 @@
 #![cfg_attr(not(feature = "dev"), allow(dead_code))]
 #![cfg_attr(not(feature = "dev"), allow(unused_variables))]
 
-use std::collections::{HashMap, HashSet};
-
 use proc_macro2::TokenStream;
 use quote::{TokenStreamExt, quote};
 use syn::{Attribute, Ident, ItemStruct, Lit, PathArguments, TypeParam, TypePath, Visibility};
@@ -442,7 +440,7 @@ fn impl_froms(
         if froms_to_disable_idents.contains(&&from_error_enum.error_name) {
             continue;
         }
-        let mut all_cfg_attributes = HashSet::new();
+        let mut all_cfg_attributes = Vec::new();
         let mut error_branch_tokens = TokenStream::new();
         let from_error_enum_name = &from_error_enum.error_name;
         for (from_error_enum_variant, error_enum_variant) in variant_mappings {
@@ -552,7 +550,12 @@ fn impl_froms(
         }
         let (impl_generics, ty_generics) = generic_tokens(&error_enum.generics);
         let (from_impl_generics, from_ty_generics) = generic_tokens(&from_error_enum.generics);
-        let all_cfg_attributes = all_cfg_attributes.iter();
+        // Deduplicated in first-seen order: the output must not differ between compiles.
+        let all_cfg_attributes = all_cfg_attributes
+            .iter()
+            .enumerate()
+            .filter(|(i, attr)| !all_cfg_attributes[..*i].contains(attr))
+            .map(|(_, attr)| attr);
         token_stream.append_all(quote::quote! {
             #(#all_cfg_attributes)*
             impl #impl_generics From<#from_error_enum_name #from_ty_generics> for #error_enum_name #ty_generics {
@@ -565,25 +568,19 @@ fn impl_froms(
         });
     }
 
-    // Do not impl `From` for source where source is the same between multiple variants
-    let mut source_type_to_error_variants = HashMap::new();
-    let mut all_source_types = HashSet::new();
-    for error_variant in error_enum.error_variants.iter() {
-        if let Some(source_type) = error_variant.source_type() {
-            if froms_to_disable.contains(source_type) {
-                continue;
-            }
-            if all_source_types.contains(source_type) {
-                source_type_to_error_variants.remove(source_type);
-            } else {
-                all_source_types.insert(source_type);
-                source_type_to_error_variants.insert(source_type, error_variant);
-            }
-        }
-    }
+    let sources = error_enum
+        .error_variants
+        .iter()
+        .filter_map(|variant| Some((variant.source_type()?, variant)))
+        .filter(|(source, _)| !froms_to_disable.contains(*source))
+        .collect::<Vec<_>>();
 
-    // Add `From`'s for all valid variants that are wrappers around source errors.
-    for error_variant in source_type_to_error_variants.values() {
+    // Add `From`'s for all valid variants that are wrappers around source errors, in declaration
+    // order: the output must not differ between compiles.
+    // Do not impl `From` for source where source is the same between multiple variants
+    for &(_, error_variant) in sources.iter().filter(|(source, _)| {
+        sources.iter().filter(|(other, _)| other == source).count() == 1
+    }) {
         let source_type = error_variant.source_type();
         let inner_source_type_if_concrete_box =
             source_type.and_then(|e| maybe_extract_known_wrapper_types(e));

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::ast::{
     AstErrorEnumDeclaration, AstErrorVariant, AstInlineErrorVariantField, Disabled, RefError,
@@ -147,7 +147,8 @@ fn resolve_builders_helper<'a>(
 
                 // rename the generics inside the variant fields to the new declared name - for `...= X<T> ..`, `T` in this case.
                 let mut generic_type_to_new_generic_type = HashMap::<syn::Type, syn::Type>::new();
-                let mut generic_type_to_new_generic_type_str = HashMap::<String, String>::new();
+                // Ordered: the first of these that matches a field wins.
+                let mut generic_type_to_new_generic_type_str = BTreeMap::<String, String>::new();
                 let mut generic_type_str_to_regex = HashMap::<String, regex::Regex>::new();
                 for (ref_part_generic, ref_error_enum_generic) in ref_part
                     .generic_refs
@@ -365,7 +366,7 @@ fn reshape(this: AstErrorVariant) -> ErrorVariant {
 fn replace_generics_in_fields(
     field: &AstInlineErrorVariantField,
     old_to_new: &HashMap<syn::Type, syn::Type>,
-    old_to_new_str: &HashMap<String, String>,
+    old_to_new_str: &BTreeMap<String, String>,
     old_to_match_regex: &HashMap<String, regex::Regex>,
 ) -> AstInlineErrorVariantField {
     if old_to_new.contains_key(&field.r#type) {
